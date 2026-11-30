@@ -1,0 +1,20 @@
+{
+  "name": "co-watch-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Co-Watch synchronized social watch party application with Express, Socket.io, React, Tailwind CSS, and Supabase fallback",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "npm --prefix server install && npm --prefix client install --include=dev && npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "install:all": "npm --prefix server install && npm --prefix client install && npm --prefix tests install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "start:server": "npm --prefix server start",
+    "build:client": "npm --prefix client run build",
+    "test:sync": "node tests/socket-sync.test.js",
+    "test:e2e": "node tests/e2e-browser.test.js"
+  }
+}

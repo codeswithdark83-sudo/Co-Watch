@@ -1,0 +1,14 @@
+{
+  "name": "watch-party-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:sync": "node socket-sync.test.js",
+    "test:e2e": "node e2e-browser.test.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.1",
+    "socket.io-client": "^4.8.1"
+  }
+}

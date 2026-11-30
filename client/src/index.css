@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #FAF7FF;
+    color: #1A1033;
+    overflow-x: hidden;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  input[type='range']:not(:disabled),
+  label[for],
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  [role='switch']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid #5B3EA8;
+    outline-offset: 2px;
+  }
+}
+
+/* Custom sleek range slider for video seek and volume */
+input[type='range'].cinema-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type='range'].cinema-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #D9C5FF;
+}
+
+input[type='range'].cinema-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: #5B3EA8;
+  border: 2px solid #FAF7FF;
+  margin-top: -5px;
+  transition: transform 150ms ease;
+}
+
+input[type='range'].cinema-range:not(:disabled):hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+input[type='range'].cinema-range:disabled::-webkit-slider-thumb {
+  background: #8B78B8;
+}
+
+/* Lavender overrides for emoji-picker-react */
+.EmojiPickerReact.epr-main {
+  --epr-bg-color: #FAF7FF;
+  --epr-category-label-bg-color: #F2ECFF;
+  --epr-text-color: #1A1033;
+  --epr-search-input-bg-color: #F2ECFF;
+  --epr-search-input-bg-color-active: #E6D9FF;
+  --epr-search-border-color: #D9C5FF;
+  --epr-search-border-color-active: #B79AFF;
+  --epr-hover-bg-color: #E6D9FF;
+  --epr-focus-bg-color: #D9C5FF;
+  --epr-highlight-color: #5B3EA8;
+  --epr-picker-border-color: #D9C5FF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
