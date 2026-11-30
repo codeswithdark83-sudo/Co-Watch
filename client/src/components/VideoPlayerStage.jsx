@@ -32,6 +32,7 @@ export default function VideoPlayerStage({
   remoteScreenStream,
   lastDriftInfo,
   playerRef,
+  stageSeekRef,
   localDemoStateRef,
   onPlayPause,
   onSeek,
@@ -49,6 +50,7 @@ export default function VideoPlayerStage({
 
   const [volume, setVolume] = useState(0.85);
   const [muted, setMuted] = useState(false);
+  const [autoplayMutedNotice, setAutoplayMutedNotice] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [mediaError, setMediaError] = useState(null);
@@ -97,6 +99,7 @@ export default function VideoPlayerStage({
   useEffect(() => {
     setMediaError(null);
     setSeekNotice(null);
+    setAutoplayMutedNotice(false);
     setProxyStatus(null);
     setHlsQualityOptions(null);
     if (isLocalDemo) {
@@ -134,6 +137,46 @@ export default function VideoPlayerStage({
     };
   }, [shouldUseProxy, playback.mediaUrl]);
 
+  // Register safe seek helper so initial-sync and drift checks respect progressive cache bounds
+  // and skip invalid seeks on non-Range hosts.
+  useEffect(() => {
+    if (!stageSeekRef) return undefined;
+    stageSeekRef.current = (targetSec) => {
+      const player = playerRef.current;
+      if (!player || typeof player.seekTo !== 'function') return;
+      let safeTarget = Math.max(0, Number(targetSec) || 0);
+
+      if (
+        shouldUseProxy &&
+        proxyStatus &&
+        !proxyStatus.upstreamSupportsRanges &&
+        proxyStatus.status === 'downloading' &&
+        proxyStatus.totalBytes > 0 &&
+        duration > 0
+      ) {
+        const cachedSec = (proxyStatus.bytesDownloaded / proxyStatus.totalBytes) * duration;
+        safeTarget = Math.min(safeTarget, Math.max(0, Math.floor(cachedSec - 1)));
+      } else if (!shouldUseProxy) {
+        const internal = player.getInternalPlayer?.();
+        if (internal && internal.seekable) {
+          const maxSeekable =
+            internal.seekable.length > 0
+              ? internal.seekable.end(internal.seekable.length - 1)
+              : 0;
+          if ((internal.seekable.length === 0 || (duration > 10 && maxSeekable < 1)) && safeTarget > 2) {
+            return;
+          }
+        }
+      }
+
+      player.seekTo(safeTarget, 'seconds', Boolean(isPlayingRef.current));
+      setLocalTime(safeTarget);
+    };
+    return () => {
+      stageSeekRef.current = null;
+    };
+  }, [stageSeekRef, playerRef, shouldUseProxy, proxyStatus, duration]);
+
   // Attach native <video> lifecycle guards so seeking/forwarding on direct streams
   // never leaves the player paused or stuck on the loading spinner.
   useEffect(() => {
@@ -160,7 +203,14 @@ export default function VideoPlayerStage({
       }
 
       if (isPlayingRef.current && attachedVideo.paused) {
-        attachedVideo.play().catch(() => {});
+        attachedVideo.play().catch((err) => {
+          if (err?.name === 'NotAllowedError') {
+            attachedVideo.muted = true;
+            setMuted(true);
+            setAutoplayMutedNotice(true);
+            attachedVideo.play().catch(() => {});
+          }
+        });
       }
     };
 
@@ -169,8 +219,17 @@ export default function VideoPlayerStage({
     };
 
     const handleTimeUpdate = () => {
-      if (attachedVideo && Number.isFinite(attachedVideo.currentTime)) {
+      if (!attachedVideo) return;
+      if (Number.isFinite(attachedVideo.currentTime)) {
         setLocalTime(attachedVideo.currentTime);
+      }
+      if (!attachedVideo.paused && attachedVideo.readyState >= 2) {
+        setIsLoading(false);
+        if (attachedVideo.currentTime > 3 && attachedVideo.videoWidth === 0) {
+          setSeekNotice(
+            'Audio is playing, but this browser cannot decode this video codec (e.g. HEVC/H.265). Try Edge/Safari or an H.264 stream.'
+          );
+        }
       }
     };
 
@@ -217,7 +276,14 @@ export default function VideoPlayerStage({
     if (isLocalDemo || activeScreenStream || !playback.isPlaying) return;
     const internal = playerRef.current?.getInternalPlayer?.();
     if (internal && typeof internal.play === 'function' && internal.paused && internal.readyState >= 2) {
-      internal.play().catch(() => {});
+      internal.play().catch((err) => {
+        if (err?.name === 'NotAllowedError') {
+          internal.muted = true;
+          setMuted(true);
+          setAutoplayMutedNotice(true);
+          internal.play().catch(() => {});
+        }
+      });
     }
   }, [playback.isPlaying, playback.updatedAt, isLocalDemo, activeScreenStream, playerRef]);
 
@@ -539,7 +605,21 @@ export default function VideoPlayerStage({
                 setIsLoading(false);
                 setMediaError(null);
                 if (playback.currentTime > 1 && playerRef.current?.seekTo) {
-                  playerRef.current.seekTo(playback.currentTime, 'seconds', Boolean(playback.isPlaying));
+                  let initialTarget = playback.currentTime;
+                  if (
+                    shouldUseProxy &&
+                    proxyStatus &&
+                    !proxyStatus.upstreamSupportsRanges &&
+                    proxyStatus.status === 'downloading' &&
+                    proxyStatus.totalBytes > 0 &&
+                    duration > 0
+                  ) {
+                    const cachedSec = (proxyStatus.bytesDownloaded / proxyStatus.totalBytes) * duration;
+                    initialTarget = Math.min(initialTarget, Math.max(0, Math.floor(cachedSec - 1)));
+                  }
+                  if (initialTarget > 1) {
+                    playerRef.current.seekTo(initialTarget, 'seconds', Boolean(playback.isPlaying));
+                  }
                 }
                 const hls = playerRef.current?.getInternalPlayer?.('hls');
                 if (hls && Array.isArray(hls.levels) && hls.levels.length > 0) {
@@ -559,7 +639,14 @@ export default function VideoPlayerStage({
                 setIsLoading(false);
                 const internal = playerRef.current?.getInternalPlayer?.();
                 if (isPlayingRef.current && internal && typeof internal.play === 'function' && internal.paused) {
-                  internal.play().catch(() => {});
+                  internal.play().catch((err) => {
+                    if (err?.name === 'NotAllowedError') {
+                      internal.muted = true;
+                      setMuted(true);
+                      setAutoplayMutedNotice(true);
+                      internal.play().catch(() => {});
+                    }
+                  });
                 }
               }}
               onBuffer={() => {
@@ -578,7 +665,20 @@ export default function VideoPlayerStage({
                 onProgress?.(playedSeconds);
               }}
               onEnded={onEnded}
-              onError={() => {
+              onError={(err) => {
+                const errMsg = String(err?.name || err?.message || err || '');
+                if (err?.name === 'NotAllowedError' || errMsg.includes('NotAllowedError') || errMsg.includes('interact')) {
+                  // Browser blocked unmuted autoplay before user interaction: mute and play immediately!
+                  setIsLoading(false);
+                  setMuted(true);
+                  setAutoplayMutedNotice(true);
+                  const internal = playerRef.current?.getInternalPlayer?.();
+                  if (internal && typeof internal.play === 'function') {
+                    internal.muted = true;
+                    internal.play().catch(() => {});
+                  }
+                  return;
+                }
                 if (shouldUseProxy) {
                   setProxyDisabledForUrl(playback.mediaUrl);
                   setIsLoading(true);
@@ -655,6 +755,27 @@ export default function VideoPlayerStage({
                 <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#C9AEFF] bg-[#FAF7FF]/95 px-3 py-1.5 text-xs font-medium text-[#1A1033]">
                   <span>{seekNotice}</span>
                 </div>
+              )}
+              {autoplayMutedNotice && muted && (
+                <button
+                  type="button"
+                  data-testid="autoplay-unmute-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMuted(false);
+                    setAutoplayMutedNotice(false);
+                    const internal = playerRef.current?.getInternalPlayer?.();
+                    if (internal) {
+                      internal.muted = false;
+                      if (playback.isPlaying && internal.paused) {
+                        internal.play?.().catch(() => {});
+                      }
+                    }
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#B79AFF] bg-[#B79AFF] px-3 py-1.5 text-xs font-semibold text-[#1A1033] shadow-lg hover:bg-[#C9AEFF]"
+                >
+                  <span>Muted by browser autoplay. Click to Unmute</span>
+                </button>
               )}
             </div>
 
@@ -816,7 +937,13 @@ export default function VideoPlayerStage({
           setVolume(val);
           if (val > 0 && muted) setMuted(false);
         }}
-        onToggleMute={() => setMuted((prev) => !prev)}
+        onToggleMute={() =>
+          setMuted((prev) => {
+            const next = !prev;
+            if (!next) setAutoplayMutedNotice(false);
+            return next;
+          })
+        }
         onRateChange={onRateChange}
         onQualityChange={applyQualityToPlayer}
         onCaptionsChange={applyCaptionsToPlayer}

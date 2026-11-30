@@ -32,6 +32,7 @@ export default function App() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const playerRef = useRef(null);
+  const stageSeekRef = useRef(null);
   const localDemoStateRef = useRef({ currentTime: 0, duration: 120 });
   const latestPlaybackRef = useRef({
     mediaUrl: 'local://outer-space-tour',
@@ -78,6 +79,8 @@ export default function App() {
     const isLocalDemo = detectMediaFormat(latestPlaybackRef.current.mediaUrl) === 'local-demo';
     if (isLocalDemo) {
       localDemoStateRef.current.currentTime = target;
+    } else if (stageSeekRef.current) {
+      stageSeekRef.current(target);
     } else if (playerRef.current && typeof playerRef.current.seekTo === 'function') {
       playerRef.current.seekTo(target, 'seconds', Boolean(latestPlaybackRef.current.isPlaying));
     }
@@ -353,6 +356,7 @@ export default function App() {
                 remoteScreenStream={screen.remoteStream}
                 lastDriftInfo={room.lastDriftInfo}
                 playerRef={playerRef}
+                stageSeekRef={stageSeekRef}
                 localDemoStateRef={localDemoStateRef}
                 onPlayPause={handlePlayPause}
                 onSeek={handleSeek}
