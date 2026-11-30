@@ -43,6 +43,8 @@ export function useSocketRoom({ roomId, user, onRemotePlaybackSync, getLocalPlay
   const latestUserRef = useRef(user);
   latestUserRef.current = user;
 
+  const lastDriftSeekAtRef = useRef(0);
+
   const isHost = Boolean(self?.socketId && hostSocketId && self.socketId === hostSocketId);
   const canControl = isHost || !hostControlsOnly;
 
@@ -138,10 +140,15 @@ export function useSocketRoom({ roomId, user, onRemotePlaybackSync, getLocalPlay
         : serverState.currentTime;
 
       const drift = Math.abs((local.currentTime || 0) - expectedTime);
+      const now = Date.now();
       if (drift > DRIFT_THRESHOLD_SECONDS) {
-        seekLocalRef.current?.(expectedTime);
-        setPlayback((prev) => ({ ...prev, currentTime: expectedTime, updatedAt: Date.now() }));
-        setLastDriftInfo({ drift: Number(drift.toFixed(2)), correctedAt: Date.now() });
+        // Avoid spamming seeks every 3s while the player is still buffering an active seek.
+        if (now - lastDriftSeekAtRef.current > 7000) {
+          lastDriftSeekAtRef.current = now;
+          seekLocalRef.current?.(expectedTime);
+          setPlayback((prev) => ({ ...prev, currentTime: expectedTime, updatedAt: now }));
+          setLastDriftInfo({ drift: Number(drift.toFixed(2)), correctedAt: now });
+        }
       } else {
         setLastDriftInfo((prev) => ({ ...prev, drift: Number(drift.toFixed(2)) }));
       }

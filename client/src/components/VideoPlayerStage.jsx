@@ -137,6 +137,23 @@ export default function VideoPlayerStage({
     };
   }, [shouldUseProxy, playback.mediaUrl]);
 
+  // Clear loading spinner if remote stream stalls for >12s with no playable frames.
+  useEffect(() => {
+    if (!isLoading || isLocalDemo || activeScreenStream || mediaError) return undefined;
+    const timer = window.setTimeout(() => {
+      const internal = playerRef.current?.getInternalPlayer?.();
+      if (internal && typeof internal.readyState === 'number' && internal.readyState >= 2) {
+        setIsLoading(false);
+        return;
+      }
+      setIsLoading(false);
+      setMediaError(
+        'This stream link timed out or restricts playback to the original IP/device (common on tokenized movie links). Ask the host to use "Share Screen" (with tab audio), "Upload MP4", or a public video URL.'
+      );
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [isLoading, isLocalDemo, activeScreenStream, mediaError, playerRef]);
+
   // Register safe seek helper so initial-sync and drift checks respect progressive cache bounds
   // and skip invalid seeks on non-Range hosts.
   useEffect(() => {
@@ -156,9 +173,14 @@ export default function VideoPlayerStage({
       ) {
         const cachedSec = (proxyStatus.bytesDownloaded / proxyStatus.totalBytes) * duration;
         safeTarget = Math.min(safeTarget, Math.max(0, Math.floor(cachedSec - 1)));
-      } else if (!shouldUseProxy) {
+      } else if (!shouldUseProxy && !isYouTube) {
         const internal = player.getInternalPlayer?.();
-        if (internal && internal.seekable) {
+        // Wait until metadata + seekable ranges are available before seeking direct streams,
+        // otherwise ReactPlayer queues seekOnPlay and stalls non-Range streams.
+        if (!internal || internal.readyState < 1) {
+          return;
+        }
+        if (internal.seekable) {
           const maxSeekable =
             internal.seekable.length > 0
               ? internal.seekable.end(internal.seekable.length - 1)
@@ -175,7 +197,7 @@ export default function VideoPlayerStage({
     return () => {
       stageSeekRef.current = null;
     };
-  }, [stageSeekRef, playerRef, shouldUseProxy, proxyStatus, duration]);
+  }, [stageSeekRef, playerRef, shouldUseProxy, isYouTube, proxyStatus, duration]);
 
   // Attach native <video> lifecycle guards so seeking/forwarding on direct streams
   // never leaves the player paused or stuck on the loading spinner.
@@ -606,6 +628,7 @@ export default function VideoPlayerStage({
                 setMediaError(null);
                 if (playback.currentTime > 1 && playerRef.current?.seekTo) {
                   let initialTarget = playback.currentTime;
+                  let canInitialSeek = true;
                   if (
                     shouldUseProxy &&
                     proxyStatus &&
@@ -616,8 +639,13 @@ export default function VideoPlayerStage({
                   ) {
                     const cachedSec = (proxyStatus.bytesDownloaded / proxyStatus.totalBytes) * duration;
                     initialTarget = Math.min(initialTarget, Math.max(0, Math.floor(cachedSec - 1)));
+                  } else if (!shouldUseProxy && !isYouTube) {
+                    const internal = playerRef.current?.getInternalPlayer?.();
+                    if (!internal?.seekable || internal.seekable.length === 0) {
+                      canInitialSeek = false;
+                    }
                   }
-                  if (initialTarget > 1) {
+                  if (canInitialSeek && initialTarget > 1) {
                     playerRef.current.seekTo(initialTarget, 'seconds', Boolean(playback.isPlaying));
                   }
                 }
